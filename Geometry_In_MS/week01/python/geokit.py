@@ -1,0 +1,154 @@
+"""튜링랩 도형과 기하 공통 라이브러리 (PyGame)
+
+학생은 이 파일을 고치지 않습니다. 주차가 지나면서 기능이 늘어납니다.
+
+좌표 약속
+  - 수학 좌표: 원점이 화면 가운데, x는 오른쪽, y는 위쪽이 + 방향. 1칸 = 40픽셀
+  - 화면 좌표: 원점이 화면 왼쪽 위, x는 오른쪽, y는 아래쪽이 + 방향 (PyGame이 쓰는 좌표)
+  - 이 라이브러리의 그리기 함수는 모두 수학 좌표를 받습니다.
+"""
+import math
+import pygame
+
+W, H = 960, 640          # 창 크기(픽셀)
+UNIT = 40                # 수학 좌표 1칸 = 40픽셀
+ORIGIN = (W // 2, H // 2)  # 수학 좌표 원점의 화면 위치
+
+WHITE = (255, 255, 255)
+INK = (27, 42, 73)
+GRID = (228, 232, 238)
+AXIS = (150, 160, 175)
+GRAY = (91, 103, 132)
+TEAL = (14, 124, 134)
+ORANGE = (194, 65, 12)
+BLUE = (29, 78, 216)
+GREEN = (21, 128, 61)
+RED = (185, 28, 28)
+
+
+# ---------- 좌표 변환 ----------
+def to_screen(p):
+    """수학 좌표 (x, y) -> 화면 좌표. y축 방향이 반대라서 y는 빼 준다."""
+    return (ORIGIN[0] + p[0] * UNIT, ORIGIN[1] - p[1] * UNIT)
+
+
+def to_math(s):
+    """화면 좌표 -> 수학 좌표"""
+    return ((s[0] - ORIGIN[0]) / UNIT, (ORIGIN[1] - s[1]) / UNIT)
+
+
+# ---------- 계산 보조 ----------
+def dist(p, q):
+    """두 점 사이의 거리. 원리는 12주차(피타고라스 정리)에서 배운다."""
+    return math.hypot(q[0] - p[0], q[1] - p[1])
+
+
+def collinear(a, b, c):
+    """세 점이 한 직선 위에 있으면 True. 원리는 뒤에서 배운다."""
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) == 0
+
+
+def fmt(v):
+    """숫자를 짧게 표시: 3.0 -> '3', -0.5 -> '-0.5'"""
+    return f"{round(v, 2):g}"
+
+
+# ---------- 그리기 (모두 수학 좌표) ----------
+_fonts = {}
+
+
+def _font(size):
+    if size not in _fonts:
+        _fonts[size] = pygame.font.Font(None, size)
+    return _fonts[size]
+
+
+def text(screen, s, pos, color=INK, size=26):
+    """화면 좌표 pos(왼쪽 위)에 글자를 쓴다. 안내 문구용."""
+    screen.blit(_font(size).render(s, True, color, WHITE), pos)  # 흰 배경: 선 위에서도 읽히게
+
+
+def draw_grid(screen):
+    for i in range(-W // UNIT, W // UNIT + 1):
+        x = ORIGIN[0] + i * UNIT
+        pygame.draw.line(screen, GRID, (x, 0), (x, H))
+    for i in range(-H // UNIT, H // UNIT + 1):
+        y = ORIGIN[1] + i * UNIT
+        pygame.draw.line(screen, GRID, (0, y), (W, y))
+    pygame.draw.line(screen, AXIS, (0, ORIGIN[1]), (W, ORIGIN[1]), 2)
+    pygame.draw.line(screen, AXIS, (ORIGIN[0], 0), (ORIGIN[0], H), 2)
+    text(screen, "x", (W - 18, ORIGIN[1] + 4), AXIS)
+    text(screen, "y", (ORIGIN[0] + 6, 4), AXIS)
+
+
+def draw_segment(screen, a, b, color=INK, width=3):
+    """점 a와 점 b를 잇는 선분"""
+    pygame.draw.line(screen, color, to_screen(a), to_screen(b), width)
+
+
+def draw_line(screen, a, b, color=INK, width=2):
+    """점 a와 점 b를 지나는 직선(화면 끝까지)"""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    far = (a[0] - 100 * dx, a[1] - 100 * dy), (a[0] + 100 * dx, a[1] + 100 * dy)
+    draw_segment(screen, far[0], far[1], color, width)
+
+
+def draw_point(screen, p, name="", color=INK, r=7):
+    """점과 이름표"""
+    s = to_screen(p)
+    pygame.draw.circle(screen, color, s, r)
+    if name:
+        text(screen, name, (s[0] + 10, s[1] - 26), color)
+
+
+# ---------- 마우스로 끄는 점 ----------
+class Handle:
+    def __init__(self, x, y, name="", color=BLUE):
+        self.x, self.y, self.name, self.color = x, y, name, color
+
+    @property
+    def pos(self):
+        return (self.x, self.y)
+
+    def hit(self, mouse):
+        sx, sy = to_screen(self.pos)
+        return (sx - mouse[0]) ** 2 + (sy - mouse[1]) ** 2 <= 14 ** 2
+
+
+# ---------- 실행 ----------
+def run(title, draw, handles=lambda: [], on_key=None, on_click=None):
+    """창을 열고 반복한다.
+
+    draw(screen)      : 매 프레임 호출. 격자는 미리 그려져 있다.
+    handles()         : 지금 끌 수 있는 Handle 목록을 돌려주는 함수
+    on_key(key)       : 키를 누르면 호출 (pygame.K_... 값)
+    on_click(p)       : 점이 없는 곳을 클릭하면 호출. p는 정수로 맞춘 수학 좌표
+    """
+    pygame.init()
+    screen = pygame.display.set_mode((W, H))
+    pygame.display.set_caption(title)
+    clock = pygame.time.Clock()
+    dragging = None
+    while True:
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT or (e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE):
+                pygame.quit()
+                return
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                dragging = next((h for h in handles() if h.hit(e.pos)), None)
+                if dragging is None and on_click:
+                    x, y = to_math(e.pos)
+                    on_click((round(x), round(y)))
+            elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+                dragging = None
+            elif e.type == pygame.MOUSEMOTION and dragging:
+                x, y = to_math(e.pos)
+                dragging.x, dragging.y = round(x), round(y)  # 격자점에 맞춘다
+            elif e.type == pygame.KEYDOWN and on_key:
+                on_key(e.key)
+                dragging = None
+        screen.fill(WHITE)
+        draw_grid(screen)
+        draw(screen)
+        pygame.display.flip()
+        clock.tick(60)
